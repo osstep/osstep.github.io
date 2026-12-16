@@ -26,12 +26,7 @@ let participants = [];
 
 /** id победителей по порядку */
 let winnerIds = [];
-let championId = null;
-const championTitle = "Пидр дня";
-let fanfareAudio = null;
-
 let isSpinning = false;
-let topupShown = false;
 
 // ---------------------------------------------------------------------------
 // DOM
@@ -40,7 +35,6 @@ let topupShown = false;
 const el = {
   bgCanvas: document.getElementById("bg-canvas"),
   reels: document.querySelectorAll(".slot-reel"),
-  topup: document.getElementById("topup"),
   lever: document.getElementById("slot-lever"),
   confettiCanvas: document.getElementById("confetti-canvas"),
   appShake: document.getElementById("app-shake"),
@@ -52,7 +46,6 @@ const el = {
   historyList: document.getElementById("history-list"),
   historyEmpty: document.getElementById("history-empty"),
   winnerOverlay: document.getElementById("winner-overlay"),
-  winnerCard: document.getElementById("winner-card"),
   winnerClose: document.getElementById("winner-close"),
   winnerPlace: document.getElementById("winner-place"),
   winnerName: document.getElementById("winner-name"),
@@ -292,25 +285,10 @@ async function rollReel(reel, column, pool, winner) {
 }
 
 async function startSpin() {
-  if (el.topup.open || !el.winnerOverlay.hidden || !el.modalParticipants.hidden) return;
+  if (!el.winnerOverlay.hidden || !el.modalParticipants.hidden) return;
   const elig = eligibleParticipants();
   if (isSpinning || elig.length < 1) return;
 
-  if (!topupShown) {
-    el.topup.showModal();
-    topupShown = true;
-    return;
-  }
-
-  if (championId === null) {
-    // Браузер разрешает включить звук во время нажатия на кнопку.
-    try {
-      fanfareAudio ??= new AudioContext();
-      fanfareAudio.resume().catch(() => {});
-    } catch {
-      // Розыгрыш работает и без Web Audio.
-    }
-  }
   isSpinning = true;
   updateUI();
   const winner = elig[Math.floor(Math.random() * elig.length)];
@@ -318,10 +296,6 @@ async function startSpin() {
   window.setTimeout(() => el.lever.classList.remove("pulled"), 300);
   await Promise.all(Array.from(el.reels, (reel, i) => rollReel(reel, i, elig, winner)));
   await new Promise(resolve => setTimeout(resolve, 320));
-  if (championId === null) {
-    championId = winner.id;
-    playFanfare();
-  }
   winnerIds.push(winner.id);
   isSpinning = false;
   triggerWinEffects();
@@ -403,32 +377,10 @@ function spawnConfetti() {
   requestAnimationFrame(tick);
 }
 
-function playFanfare() {
-  if (fanfareAudio?.state !== "running") return;
-  const start = fanfareAudio.currentTime;
-  const notes = [[392, 0, 0.16], [523.25, 0.18, 0.16], [659.25, 0.36, 0.18],
-    [523.25, 0.58, 0.64], [659.25, 0.58, 0.64], [783.99, 0.58, 0.64]];
-  for (const [frequency, offset, duration] of notes) {
-    const tone = fanfareAudio.createOscillator();
-    const volume = fanfareAudio.createGain();
-    const time = start + offset;
-    tone.type = "sawtooth";
-    tone.frequency.value = frequency;
-    volume.gain.setValueAtTime(0, time);
-    volume.gain.linearRampToValueAtTime(0.055, time + 0.025);
-    volume.gain.exponentialRampToValueAtTime(0.001, time + duration);
-    tone.connect(volume).connect(fanfareAudio.destination);
-    tone.start(time);
-    tone.stop(time + duration);
-  }
-}
-
 function showWinnerCard(winnerId, place) {
   const p = getParticipant(winnerId);
   if (!p) return;
-  const isChampion = winnerId === championId;
-  el.winnerCard.classList.toggle("winner-champion", isChampion);
-  el.winnerPlace.textContent = isChampion ? championTitle : `${place} место`;
+  el.winnerPlace.textContent = `${place} место`;
   el.winnerName.textContent = p.name || "Без имени";
   if (p.photo) {
     el.winnerAvatar.src = p.photo;
@@ -466,15 +418,13 @@ function renderHistory() {
     if (!p) return;
     const li = document.createElement("li");
     li.className = "history-item";
-    const isChampion = id === championId;
-    li.classList.toggle("history-champion", isChampion);
     li.style.animationDelay = `${i * 0.04}s`;
 
     const place = document.createElement("div");
     place.className = "history-item-body";
     const placeLabel = document.createElement("div");
     placeLabel.className = "history-item-place";
-    placeLabel.textContent = isChampion ? `1 место · ${championTitle}` : `${i + 1} место`;
+    placeLabel.textContent = `${i + 1} место`;
     const nameEl = document.createElement("div");
     nameEl.className = "history-item-name";
     nameEl.textContent = p.name || "Без имени";
@@ -499,7 +449,6 @@ function renderHistory() {
 
 function clearHistory() {
   winnerIds = [];
-  championId = null;
   renderHistory();
   renderReels();
   updateUI();
@@ -512,7 +461,6 @@ function clearHistory() {
 function resetRound() {
   if (isSpinning || !el.winnerOverlay.hidden) return;
   winnerIds = [];
-  championId = null;
   renderHistory();
   renderReels();
   updateUI();
@@ -537,7 +485,7 @@ function updateUI() {
     el.wheelHint.textContent = "Барабаны крутятся…";
   } else if (elig.length === 1) {
     el.wheelHint.textContent =
-      "Один участник в розыгрыше — крутите для шоу; победитель всё равно будет он. Дальше сбросьте раунд или добавьте людей.";
+      "Остался один участник. Нажмите «Крутить» или добавьте новых участников.";
   } else {
     el.wheelHint.textContent =
       "Потяните ручку справа или нажмите пробел.";
@@ -777,7 +725,7 @@ el.winnerOverlay.addEventListener("click", (e) => {
 // ---------------------------------------------------------------------------
 
 window.addEventListener("keydown", (e) => {
-  if (el.topup.open || e.repeat) return;
+  if (e.repeat) return;
   const tag = (e.target && e.target.tagName) || "";
   if (tag === "INPUT" || tag === "TEXTAREA") return;
 
